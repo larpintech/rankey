@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shuffled keyboard test</title>
+<meta name="claude:search" content="An interactive prototype of a password keyboard that shuffles its keys. You type made-up passwords or PINs on normal and shuffled layouts, and it compares your time and wrong taps. After each round it shows what someone reading only your finger positions would guess. Also a scrambled PIN pad or anti-shoulder-surfing keypad demo.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#14110f,#f3efe9);--soft:light-dark(#5c5650,#b3aaa0);--panel:light-dark(#fff,#24211e);--line:light-dark(#cbc5bc,#48423c);--red:light-dark(#c8371e,#f0674d);--onred:light-dark(#fff,#171513);--deck:#171513;--key:#39342f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1120px;margin:auto;padding:24px 16px 48px}
+h1{font-size:clamp(30px,5vw,46px);line-height:1.05;letter-spacing:-.02em;margin:0 0 6px}
+h2{font-size:21px;line-height:1.2;margin:0 0 12px}
+p{margin:0;max-width:65ch}
+.soft{color:var(--soft);font-size:15px}
+.cols{display:grid;gap:28px;margin-top:20px}
+@media(min-width:900px){.cols{grid-template-columns:minmax(0,480px) minmax(0,1fr);gap:48px}}
+button{font:inherit;color:inherit;border:1px solid var(--line);background:var(--panel);border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px}
+.row button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#modes{margin:8px 0 14px}
+.deck{background:var(--deck);color:#f3efe9;border-radius:22px;padding:16px 8px 12px;border:1px solid #48423c}
+.top{padding:0 8px 12px}
+.top div:first-child{display:flex;justify-content:space-between;gap:12px;font-size:15px;color:#b3aaa0}
+#target{font-size:34px;line-height:1.25;font-weight:700;letter-spacing:.1em;min-height:43px}
+#target .done{color:#8b8178}#target .now{text-decoration:underline;text-decoration-color:#f0674d;text-decoration-thickness:4px;text-underline-offset:6px}
+#keys{display:grid;gap:6px;user-select:none;-webkit-user-select:none}
+.kr{display:flex;justify-content:center;gap:5px}
+.kr button{flex:0 1 calc(10% - 4.5px);height:48px;padding:0;background:var(--key);color:#fff;border:0;border-radius:6px;font-size:20px}
+.pin .kr button{flex-basis:31%;height:60px;font-size:26px}
+.kr button:disabled{opacity:.45;cursor:default}
+.kr button.hit:disabled{opacity:1;background:#f0674d;color:#171513;font-size:15px;font-weight:700}
+.kr button.bad{background:#f0674d;color:#171513}
+#go{width:100%;margin-top:12px;background:#f0674d;color:#171513;border:0;font-weight:700;min-height:50px}
+#seen{background:var(--panel);border-radius:14px;padding:18px;margin-bottom:28px}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 16px;margin:0 0 10px;align-items:baseline}
+dt{color:var(--soft)}dd{margin:0;font-size:24px;font-weight:700;letter-spacing:.08em}
+dd .ok{color:var(--red)}dd .no{opacity:.45}
+.bar{margin-bottom:16px}
+.bar div:first-child{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px}
+.track{height:20px;background:var(--line);margin-top:4px}
+.track i{display:block;height:100%;background:var(--ink)}
+.bar.worst i{background:var(--red)}
+#note{margin:4px 0 16px}
+@media(max-width:600px){main{padding-top:16px}.row button{font-size:15px;padding:8px 11px}}
+</style></head><body>
+<main>
+<h1>Shuffled keyboard test</h1>
+<p class="soft">Type the made-up password shown. Never use a real one here.</p>
+<div class="cols">
+<section aria-label="Typing test">
+ <div class="row" id="kinds"></div>
+ <div class="row" id="modes"></div>
+ <div class="deck">
+  <div class="top"><div><span id="state"></span><span id="clock"></span></div><div id="target"></div></div>
+  <div id="keys"></div>
+  <button id="go" type="button"></button>
+ </div>
+</section>
+<section>
+ <div id="seen" aria-live="polite"><h2>What your finger positions reveal</h2>
+  <p id="seenEmpty">Finish a round to see what someone would guess from your taps alone, assuming a normal layout.</p>
+  <div id="seenBody" hidden><dl><dt>Password</dt><dd id="real"></dd><dt>Guess</dt><dd id="guess"></dd></dl><p id="verdict"></p></div>
+ </div>
+ <h2 id="resTitle"></h2>
+ <div id="bars"></div>
+ <p class="soft" id="note">Median time from pressing Start, including finding the first key. Wrong taps are counted but not entered. Results stay in this browser.</p>
+ <div class="row"><button type="button" id="copy">Copy results</button><button type="button" id="clear">Clear results</button></div>
+</section>
+</div></main>
+<script>{
+const $=id=>document.getElementById(id);
+const esc=s=>s.replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const KINDS={
+ pw:{name:'Password',rows:['1234567890','qwertyuiop','asdfghjkl','zxcvbnm','!@#$%&*?-_'],groups:['1234567890','qwertyuiopasdfghjklzxcvbnm','!@#$%&*?-_'],
+  modes:{normal:'Normal',digits:'Digits shuffled',full:'All shuffled',tap:'Reshuffle every tap'}},
+ pin:{name:'PIN',rows:['123','456','789','0'],groups:['1234567890'],
+  modes:{normal:'Normal',full:'Shuffled',tap:'Reshuffle every tap'}}};
+// Unbiased random integer below n
+const rnd=n=>{const a=new Uint32Array(1),lim=2**32-2**32%n;do crypto.getRandomValues(a);while(a[0]>=lim);return a[0]%n};
+const shuffle=s=>{const a=[...s];for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]]}return a};
+const base=k=>[...KINDS[k].rows.join('')];
+const layout=(k,m)=>{const b=base(k);if(m==='normal')return b;const out=[...b];
+ KINDS[k].groups.forEach((g,i)=>{if(m==='digits'&&i)return;const mix=shuffle(g);let n=0;b.forEach((c,s)=>{if(g.includes(c))out[s]=mix[n++]})});return out};
+// Same make-up every round, always with one repeated character
+const secret=k=>{const[d,l,s]=KINDS[k].groups;
+ if(k==='pin'){const a=shuffle(d).slice(0,5);return shuffle([...a,a[0]].join('')).join('')}
+ const a=shuffle(l).slice(0,4);return shuffle([...a,a[0],...shuffle(d).slice(0,2),shuffle(s)[0]].join('')).join('')};
+const KEY='shuffled-keyboard-test-v1';
+let log=[];try{const v=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(v))log=v.filter(r=>KINDS[r.k]?.modes[r.m]&&r.t>0&&r.e>=0)}catch{}
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(log))}catch{}};
+let kind='pw',mode='normal',phase='idle',keys=[],word='',pos=0,errs=0,slots=[],t0=0,timer=0;
+const sec=ms=>(ms/1000).toFixed(1)+' s';
+const median=a=>{a=[...a].sort((x,y)=>x-y);const h=a.length>>1;return a.length%2?a[h]:(a[h-1]+a[h])/2};
+const drawKeys=()=>{let i=0;$('keys').className=kind==='pin'?'pin':'';
+ $('keys').innerHTML=KINDS[kind].rows.map(r=>'<div class="kr">'+[...r].map(()=>{const s=i++,hits=slots.flatMap((x,n)=>x===s?[n+1]:[]);
+  const show=phase==='done'?hits.join(','):keys[s];
+  return `<button type="button" data-s="${s}" ${phase==='run'?'':'disabled'} class="${phase==='done'&&hits.length?'hit':''}">${esc(show)}</button>`}).join('')+'</div>').join('')};
+const drawWord=()=>{$('target').innerHTML=phase==='idle'?'':[...word].map((c,i)=>`<span class="${i<pos?'done':i===pos&&phase==='run'?'now':''}">${esc(c)}</span>`).join('')};
+const drawTabs=()=>{
+ $('kinds').innerHTML=Object.entries(KINDS).map(([k,v])=>`<button type="button" data-k="${k}" aria-pressed="${k===kind}">${v.name}</button>`).join('');
+ $('modes').innerHTML=Object.entries(KINDS[kind].modes).map(([m,n])=>`<button type="button" data-m="${m}" aria-pressed="${m===mode}">${n}</button>`).join('')};
+const stats=k=>Object.entries(KINDS[k].modes).map(([m,name])=>{const r=log.filter(x=>x.k===k&&x.m===m);return{m,name,n:r.length,t:r.length?median(r.map(x=>x.t)):0,e:r.length?r.reduce((a,x)=>a+x.e,0)/r.length:0}});
+const line=(s,b)=>s.n?`${sec(s.t)}${b&&s.m!=='normal'?`, ${(s.t/b).toFixed(1)}× normal`:''} · ${s.e.toFixed(1)} wrong taps a round · ${s.n} ${s.n===1?'round':'rounds'}`:'Not tried yet';
+const drawStats=()=>{const st=stats(kind),max=Math.max(...st.map(s=>s.t)),b=st[0].t,many=st.filter(s=>s.n).length>1;
+ $('resTitle').textContent=KINDS[kind].name+' results';
+ $('bars').innerHTML=st.map(s=>`<div class="bar ${many&&s.t===max?'worst':''}"><div><b>${s.name}</b><span class="soft">${line(s,b)}</span></div><div class="track"><i style="width:${max?s.t/max*100:0}%"></i></div></div>`).join('')};
+const next=()=>{const st=stats(kind),low=Math.min(...st.map(s=>s.n)),c=st.filter(s=>s.n===low);return c[rnd(c.length)].m};
+let up='normal';
+const idle=()=>{clearInterval(timer);phase='idle';slots=[];keys=base(kind);$('state').textContent=KINDS[kind].modes[mode];$('clock').textContent='';$('go').textContent='Start';drawTabs();drawWord();drawKeys();drawStats()};
+const start=()=>{clearInterval(timer);phase='run';word=secret(kind);pos=errs=0;slots=[];keys=layout(kind,mode);drawTabs();drawWord();drawKeys();
+ $('state').textContent=KINDS[kind].modes[mode];$('go').textContent='Restart with a new '+(kind==='pin'?'PIN':'password');t0=performance.now();
+ const tick=()=>$('clock').textContent=sec(performance.now()-t0);tick();timer=setInterval(tick,100)};
+const finish=()=>{const t=performance.now()-t0;clearInterval(timer);phase='done';log.push({k:kind,m:mode,t:Math.round(t),e:errs});save();
+ $('clock').textContent=sec(t);$('state').textContent='Your taps, in order';drawWord();drawKeys();drawStats();
+ const b=base(kind),g=slots.map(s=>b[s]),right=g.filter((c,i)=>c===word[i]).length;
+ $('seenEmpty').hidden=true;$('seenBody').hidden=false;$('real').textContent=word;
+ $('guess').innerHTML=g.map((c,i)=>`<span class="${c===word[i]?'ok':'no'}">${esc(c)}</span>`).join('');
+ const types=kind==='pw'?' Each tap also shows whether it was a digit, letter or symbol, because those groups stay in their own rows.':'';
+ $('verdict').textContent=`${right} of ${word.length} characters exposed. `+({normal:'The taps give away everything.',digits:'Letters and symbols never moved, so only the digits are protected.',full:'Any matches are luck. The length still shows, and so does the repeated character, because it was tapped in the same place twice.'+types,tap:'Any matches are luck. The length still shows.'+types})[mode];
+ up=next();$('go').textContent='Next round: '+KINDS[kind].modes[up]};
+const press=el=>{if(phase!=='run')return;const s=+el.dataset.s;
+ if(keys[s]!==word[pos]){errs++;el.classList.add('bad');setTimeout(()=>el.classList.remove('bad'),180);return}
+ slots.push(s);pos++;if(pos===word.length)return finish();
+ if(mode==='tap'){keys=layout(kind,mode);document.querySelectorAll('#keys button').forEach((b,i)=>b.textContent=keys[i])}drawWord()};
+$('keys').addEventListener('pointerdown',e=>{const b=e.target.closest('button');if(b&&e.button===0)press(b)});
+$('keys').addEventListener('click',e=>{const b=e.target.closest('button');if(b&&e.detail===0)press(b)});
+$('kinds').onclick=e=>{const b=e.target.closest('button');if(b){kind=b.dataset.k;mode='normal';idle()}};
+$('modes').onclick=e=>{const b=e.target.closest('button');if(b){mode=b.dataset.m;idle()}};
+$('go').onclick=()=>{if(phase==='done')mode=up;start()};
+let armed=0;
+$('clear').onclick=()=>{if(!armed){$('clear').textContent='Tap again to clear all';armed=setTimeout(()=>{armed=0;$('clear').textContent='Clear results'},3000);return}
+ clearTimeout(armed);armed=0;log=[];save();$('clear').textContent='Clear results';drawStats()};
+$('copy').onclick=async()=>{const txt=Object.keys(KINDS).map(k=>{const s=stats(k);return KINDS[k].name+'\n'+s.map(x=>`${x.name}: ${line(x,s[0].t)}`).join('\n')}).join('\n\n');
+ try{await navigator.clipboard.writeText(txt);$('copy').textContent='Copied'}catch{$('copy').textContent='Copy was blocked'}setTimeout(()=>$('copy').textContent='Copy results',1800)};
+idle();
+}</script></body></html>
